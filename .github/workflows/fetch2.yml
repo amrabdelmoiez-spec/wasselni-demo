@@ -1,0 +1,50 @@
+name: Fetch photos 2
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/fetch2.yml']
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download photos
+        run: |
+          pip install -q pillow
+          cat > f.py <<'PY'
+          import json, os, io, urllib.request, urllib.parse, re
+          from PIL import Image
+          UA={'User-Agent':'wasselni-demo-photos/1.0 (github actions)'}
+          Q=['smiling man portrait','african man portrait','black man smiling','man portrait outdoor','arab man portrait','smiling woman portrait','african woman smiling','businesswoman portrait','man in car window','woman in car','toyota corolla','toyota hiace','white van','hyundai car','toyota land cruiser','sudan','omdurman','port sudan','african city','desert road']
+          os.makedirs('photos2',exist_ok=True); idx=[]
+          for q in Q:
+            slug=re.sub(r'[^a-z0-9]+','-',q.lower()).strip('-')
+            url='https://api.openverse.org/v1/images/?page_size=20&license_type=commercial&category=photograph&size=large&q='+urllib.parse.quote(q)
+            try: d=json.load(urllib.request.urlopen(urllib.request.Request(url,headers=UA),timeout=40))
+            except Exception as e: print('ERR',q,e); continue
+            n=0
+            for r in d.get('results',[]):
+              if n>=10: break
+              src=r.get('url')
+              if not src: continue
+              fn=f'photos2/{slug}-{n:02d}.jpg'
+              try:
+                b=urllib.request.urlopen(urllib.request.Request(src,headers=UA),timeout=40).read()
+                if len(b)<30000 or len(b)>15000000: continue
+                im=Image.open(io.BytesIO(b)).convert('RGB'); im.thumbnail((1400,1400)); im.save(fn,quality=82)
+                n+=1
+                idx.append({'file':fn,'q':q,'title':r.get('title'),'creator':r.get('creator'),'license':r.get('license'),'src':r.get('foreign_landing_url'),'w':im.width,'h':im.height})
+              except Exception as e: print('IMGERR',q,e)
+            print(q,n)
+          json.dump(idx,open('photos2/index.json','w'),indent=1)
+          PY
+          python3 f.py
+      - name: Commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add photos2
+          git commit -m "photos2" || true
+          git push
